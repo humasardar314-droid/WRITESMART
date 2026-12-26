@@ -1,6 +1,7 @@
 
 import streamlit as st
 import re
+from collections import Counter
 
 st.set_page_config(
     page_title="WriteSmart",
@@ -8,18 +9,46 @@ st.set_page_config(
     layout="wide"
 )
 
+# ---------------- DESIGN ----------------
+
 st.markdown("""
 <style>
-.stApp {background:#f7f8fc;}
-h1,h2,h3 {color:#29345c;}
+.stApp {
+    background-color: #f7f8fc;
+}
+h1, h2, h3 {
+    color: #29345c;
+}
+section[data-testid="stSidebar"] {
+    background-color: #eef0fa;
+}
 div.stButton > button {
-    background:#5546c7;
-    color:white;
-    border-radius:9px;
-    border:none;
+    background-color: #5546c7;
+    color: white;
+    border-radius: 9px;
+    border: none;
+    padding: 9px 18px;
+}
+div.stButton > button:hover {
+    background-color: #4033a3;
+    color: white;
 }
 </style>
 """, unsafe_allow_html=True)
+
+
+# ---------------- HELPER FUNCTIONS ----------------
+
+def count_sentences(text):
+    return len([
+        s for s in re.split(r"[.!?]+", text)
+        if s.strip()
+    ])
+
+
+def word_count(text):
+    return len(text.split())
+
 
 def check_grammar(text):
     corrections = []
@@ -41,33 +70,36 @@ def check_grammar(text):
     ]
 
     for pattern, replacement, explanation in rules:
-        if re.search(pattern, corrected, re.IGNORECASE):
+        match = re.search(pattern, corrected, re.IGNORECASE)
+
+        if match:
             corrections.append({
-                "wrong": re.search(pattern, corrected, re.IGNORECASE).group(),
+                "wrong": match.group(),
                 "right": replacement,
                 "explanation": explanation
             })
+
             corrected = re.sub(
                 pattern, replacement, corrected,
-                flags=re.IGNORECASE
+                count=1, flags=re.IGNORECASE
             )
 
-    # Repeated words
     repeated = re.findall(
         r"\b(\w+)\s+\1\b", corrected, re.IGNORECASE
     )
+
     for word in repeated:
         corrections.append({
             "wrong": word + " " + word,
             "right": word,
             "explanation": "Avoid unnecessary repeated words."
         })
+
         corrected = re.sub(
             r"\b" + re.escape(word) + r"\s+" + re.escape(word) + r"\b",
             word, corrected, count=1, flags=re.IGNORECASE
         )
 
-    # Capitalization
     if corrected and corrected[0].islower():
         corrections.append({
             "wrong": corrected[0],
@@ -76,7 +108,6 @@ def check_grammar(text):
         })
         corrected = corrected[0].upper() + corrected[1:]
 
-    # Final punctuation
     if corrected and corrected[-1] not in ".!?":
         corrections.append({
             "wrong": "Missing punctuation",
@@ -88,72 +119,328 @@ def check_grammar(text):
     return corrected, corrections
 
 
+# ---------------- WRITING IMPROVEMENT ----------------
+
+def analyze_writing(text):
+
+    feedback = []
+    suggestions = []
+
+    words = re.findall(r"\b[\w']+\b", text.lower())
+    sentences = [
+        s.strip() for s in re.split(r"[.!?]+", text)
+        if s.strip()
+    ]
+
+    if not words:
+        return feedback, suggestions
+
+    average_length = len(words) / max(len(sentences), 1)
+
+    if average_length < 8:
+        feedback.append(
+            "Your sentences are relatively short. "
+            "Try combining related ideas where appropriate."
+        )
+    elif average_length > 25:
+        feedback.append(
+            "Your sentences are quite long. "
+            "Consider dividing complex sentences for clarity."
+        )
+    else:
+        feedback.append(
+            "Your average sentence length is moderate."
+        )
+
+    counts = Counter(words)
+
+    common_words = {
+        "the", "is", "am", "are", "was", "were",
+        "a", "an", "to", "of", "in", "and", "it"
+    }
+
+    repeated = [
+        word for word, count in counts.most_common()
+        if count >= 4 and word not in common_words
+        and len(word) > 3
+    ]
+
+    if repeated:
+        suggestions.append(
+            "Frequently repeated words: " + ", ".join(repeated)
+            + ". Consider using suitable alternatives."
+        )
+    else:
+        feedback.append(
+            "No excessive repetition of content words was detected."
+        )
+
+    vocabulary = {
+        "very good": "excellent / effective",
+        "very bad": "extremely harmful / undesirable",
+        "a lot of": "numerous / considerable",
+        "good": "beneficial / effective / valuable",
+        "bad": "poor / harmful / undesirable",
+        "big": "significant / substantial",
+        "small": "minor / limited",
+        "get": "obtain / receive / acquire",
+        "show": "demonstrate / illustrate",
+        "thing": "aspect / factor / element"
+    }
+
+    lower_text = text.lower()
+
+    for phrase, alternatives in vocabulary.items():
+        if re.search(r"\b" + re.escape(phrase) + r"\b", lower_text):
+            suggestions.append(
+                f"Instead of '{phrase}', consider: {alternatives}."
+            )
+
+    informal_words = {
+        "can't": "cannot",
+        "won't": "will not",
+        "don't": "do not",
+        "doesn't": "does not",
+        "isn't": "is not",
+        "it's": "it is",
+        "wanna": "want to",
+        "gonna": "going to"
+    }
+
+    for informal, formal in informal_words.items():
+        if re.search(r"\b" + re.escape(informal) + r"\b", lower_text):
+            suggestions.append(
+                f"For formal writing, consider '{formal}' instead of '{informal}'."
+            )
+
+    connectors = [
+        "however", "therefore", "moreover",
+        "furthermore", "consequently",
+        "in addition", "for example"
+    ]
+
+    used_connectors = [
+        item for item in connectors if item in lower_text
+    ]
+
+    if not used_connectors:
+        suggestions.append(
+            "Where appropriate, use connectors such as "
+            "however, moreover, therefore and furthermore."
+        )
+    else:
+        feedback.append(
+            "Connectors detected: " + ", ".join(used_connectors)
+        )
+
+    feedback.append(
+        f"Your writing contains {len(words)} words "
+        f"and {len(sentences)} sentences."
+    )
+
+    return feedback, suggestions
+
+
+# ---------------- ACADEMIC WRITING ----------------
+
+def create_academic_outline(topic, writing_type, level):
+
+    if writing_type == "Essay":
+        sections = [
+            ("Introduction", [
+                "Introduce the topic and provide background.",
+                "Explain why the topic is important.",
+                "Present a clear thesis statement."
+            ]),
+            ("Body Paragraph 1", [
+                "Present the first main argument.",
+                "Provide explanation and supporting evidence.",
+                "Connect the argument to your thesis."
+            ]),
+            ("Body Paragraph 2", [
+                "Discuss the second main argument.",
+                "Include relevant examples or research.",
+                "Explain the significance of the evidence."
+            ]),
+            ("Body Paragraph 3", [
+                "Present another relevant perspective.",
+                "Discuss implications or limitations."
+            ]),
+            ("Conclusion", [
+                "Summarize the main arguments.",
+                "Restate the central argument in different words.",
+                "Provide a concluding statement."
+            ])
+        ]
+
+    elif writing_type == "Research Assignment":
+        sections = [
+            ("Introduction", [
+                "Introduce the research topic.",
+                "Provide background information.",
+                "Explain the research problem."
+            ]),
+            ("Research Objectives", [
+                "List the main aims of the study."
+            ]),
+            ("Research Questions", [
+                "Write focused questions that guide the study."
+            ]),
+            ("Literature Review", [
+                "Discuss relevant previous research.",
+                "Compare findings and identify research gaps."
+            ]),
+            ("Discussion", [
+                "Organize and interpret relevant findings.",
+                "Connect the discussion with previous research."
+            ]),
+            ("Conclusion", [
+                "Summarize key points and implications."
+            ])
+        ]
+
+    elif writing_type == "Paragraph":
+        sections = [
+            ("Topic Sentence", [
+                "Introduce the central idea of the paragraph."
+            ]),
+            ("Supporting Sentences", [
+                "Explain the main idea.",
+                "Provide relevant examples or evidence."
+            ]),
+            ("Concluding Sentence", [
+                "End the paragraph with a clear final thought."
+            ])
+        ]
+
+    else:
+        sections = [
+            ("Opening", [
+                "Introduce the subject and its purpose."
+            ]),
+            ("Main Discussion", [
+                "Explain the key points.",
+                "Provide examples and supporting information."
+            ]),
+            ("Closing", [
+                "Summarize the main message."
+            ])
+        ]
+
+    result = f"# {writing_type}: {topic}\n\n"
+    result += f"Academic level: {level}\n\n"
+
+    for heading, points in sections:
+        result += f"## {heading}\n"
+        for point in points:
+            result += f"- {point}\n"
+        result += "\n"
+
+    return result
+
+
+# ---------------- SIDEBAR ----------------
+
 st.sidebar.title("✍️ WriteSmart")
 st.sidebar.caption("Your English Writing Companion")
 
 page = st.sidebar.radio(
     "Navigation",
-    ["Dashboard", "Writing Lab", "Grammar Practice",
-     "Vocabulary Builder", "About"]
+    [
+        "Dashboard",
+        "Writing Lab",
+        "Writing Improvement",
+        "Academic Writing Assistant",
+        "Grammar Practice",
+        "Vocabulary Builder",
+        "About"
+    ]
 )
 
 st.sidebar.divider()
-st.sidebar.caption("Prototype Version 2.0")
+st.sidebar.caption("Version 3.0 | Prototype")
+
+
+# ---------------- DASHBOARD ----------------
 
 if page == "Dashboard":
+
     st.title("Welcome to WriteSmart")
-    st.write("Write better. Learn faster. Communicate confidently.")
+    st.subheader("Write better. Learn faster. Communicate confidently.")
+
+    st.write(
+        "An English writing and learning platform "
+        "for students and general users."
+    )
 
     c1, c2, c3 = st.columns(3)
     c1.metric("Writing Tools", "06")
     c2.metric("Learning Modules", "03")
-    c3.metric("Version", "2.0")
+    c3.metric("Version", "3.0")
+
+    st.divider()
 
     st.subheader("Explore Your Writing Toolkit")
-    st.info("✍️ Writing Lab — Check and improve your writing.")
-    st.info("📚 Vocabulary Builder — Discover better words.")
-    st.info("🎯 Grammar Practice — Test your grammar knowledge.")
+
+    a, b = st.columns(2)
+
+    with a:
+        st.info("✍️ Writing Lab\n\nCheck common grammar mistakes.")
+        st.info("✨ Writing Improvement\n\nImprove clarity, vocabulary and style.")
+        st.info("📚 Vocabulary Builder\n\nExplore useful English expressions.")
+
+    with b:
+        st.info("🎓 Academic Writing Assistant\n\nPlan essays and research assignments.")
+        st.info("🎯 Grammar Practice\n\nTest your English grammar.")
+
+    st.caption("Select a tool from the navigation menu to begin.")
+
+
+# ---------------- WRITING LAB ----------------
 
 elif page == "Writing Lab":
+
     st.title("✍️ Writing Lab")
-    st.write("Enter your English paragraph below.")
+    st.write("Write and check your English.")
 
     text = st.text_area(
-        "Your writing",
-        height=250,
+        "Enter your paragraph",
+        height=240,
         placeholder="Start writing here..."
     )
 
-    words = len(text.split())
-    sentences = len([
-        s for s in re.split(r"[.!?]+", text) if s.strip()
-    ])
-
     c1, c2 = st.columns(2)
-    c1.metric("Word Count", words)
-    c2.metric("Sentence Count", sentences)
+    c1.metric("Word Count", word_count(text))
+    c2.metric("Sentence Count", count_sentences(text))
 
     if st.button("Check My Writing"):
+
         if not text.strip():
             st.warning("Please enter some writing first.")
+
         else:
             corrected, errors = check_grammar(text)
 
             st.subheader("Analysis Results")
+
             if errors:
                 st.warning(f"{len(errors)} basic issue(s) found.")
+
                 for item in errors:
                     st.write("**Original:** " + item["wrong"])
                     st.write("**Suggestion:** " + item["right"])
                     st.caption(item["explanation"])
+
             else:
-                st.success("No mistakes detected by the basic checker.")
+                st.success(
+                    "No mistakes detected by the basic checker."
+                )
 
             st.subheader("Corrected Version")
             st.text_area(
                 "Suggested writing",
                 value=corrected,
-                height=180
+                height=150
             )
 
             st.download_button(
@@ -164,39 +451,237 @@ elif page == "Writing Lab":
 
             st.caption(
                 "This prototype checks selected common patterns only. "
-                "It is not a complete grammar or spelling checker."
+                "It is not a complete grammar checker."
             )
 
+
+# ---------------- WRITING IMPROVEMENT ----------------
+
+elif page == "Writing Improvement":
+
+    st.title("✨ Writing Improvement")
+
+    st.write(
+        "Analyze your writing and receive suggestions "
+        "to improve vocabulary, sentence structure and clarity."
+    )
+
+    text = st.text_area(
+        "Paste your English writing",
+        height=250,
+        placeholder="Enter an essay, paragraph or other text..."
+    )
+
+    if st.button("Analyze My Writing"):
+
+        if not text.strip():
+            st.warning("Please enter some writing first.")
+
+        else:
+            feedback, suggestions = analyze_writing(text)
+
+            st.subheader("Writing Statistics")
+
+            c1, c2, c3 = st.columns(3)
+
+            c1.metric("Words", word_count(text))
+            c2.metric("Sentences", count_sentences(text))
+
+            avg = (
+                word_count(text) /
+                max(count_sentences(text), 1)
+            )
+
+            c3.metric("Average Words per Sentence", round(avg, 1))
+
+            st.divider()
+
+            st.subheader("Positive Feedback")
+
+            for item in feedback:
+                st.success(item)
+
+            st.subheader("Improvement Suggestions")
+
+            if suggestions:
+                for item in suggestions:
+                    st.info(item)
+            else:
+                st.success(
+                    "No additional suggestions from the current rules."
+                )
+
+            st.caption(
+                "Suggestions are rule-based and should be reviewed "
+                "according to your intended meaning."
+            )
+
+
+# ---------------- ACADEMIC WRITING ASSISTANT ----------------
+
+elif page == "Academic Writing Assistant":
+
+    st.title("🎓 Academic Writing Assistant")
+
+    st.write(
+        "Plan and organize your academic writing "
+        "with a structured writing guide."
+    )
+
+    topic = st.text_input(
+        "Enter your topic",
+        placeholder="Example: The Importance of English Language"
+    )
+
+    writing_type = st.selectbox(
+        "Select writing type",
+        [
+            "Essay",
+            "Paragraph",
+            "Research Assignment",
+            "General Academic Writing"
+        ]
+    )
+
+    level = st.selectbox(
+        "Academic level",
+        [
+            "College",
+            "Undergraduate / BS",
+            "Advanced Academic"
+        ]
+    )
+
+    if st.button("Generate Writing Outline"):
+
+        if not topic.strip():
+            st.warning("Please enter your topic.")
+
+        else:
+            outline = create_academic_outline(
+                topic,
+                writing_type,
+                level
+            )
+
+            st.subheader("Your Academic Writing Plan")
+
+            st.markdown(outline)
+
+            st.download_button(
+                "Download Academic Outline",
+                outline,
+                file_name="academic_writing_outline.md"
+            )
+
+    st.divider()
+
+    st.subheader("Academic Writing Guidelines")
+
+    with st.expander("How to write a strong introduction"):
+        st.write(
+            "Begin with the topic, provide relevant background, "
+            "identify the focus and present a clear thesis statement."
+        )
+
+    with st.expander("How to develop body paragraphs"):
+        st.write(
+            "Use a clear topic sentence, explain the argument, "
+            "provide credible evidence and connect it to your main idea."
+        )
+
+    with st.expander("How to write a conclusion"):
+        st.write(
+            "Summarize the central arguments, reinforce the thesis "
+            "and provide a meaningful closing statement."
+        )
+
+    with st.expander("Academic writing style"):
+        st.write(
+            "Use clear, precise and formal language. Avoid unsupported "
+            "claims, unnecessary repetition and informal expressions."
+        )
+
+    st.caption(
+        "This tool creates a writing outline, not a complete research paper. "
+        "Always verify sources and write your own evidence-based content."
+    )
+
+
+# ---------------- GRAMMAR PRACTICE ----------------
+
 elif page == "Grammar Practice":
+
     st.title("🎯 Grammar Practice")
+
+    st.write("Test your knowledge of English grammar.")
+
     answer = st.radio(
         "Choose the correct sentence:",
-        ["She go to college.",
-         "She goes to college.",
-         "She going to college."]
+        [
+            "She go to college.",
+            "She goes to college.",
+            "She going to college."
+        ]
     )
+
     if st.button("Check Answer"):
+
         if answer == "She goes to college.":
-            st.success("Correct! Great work.")
+            st.success(
+                "Correct! 'She' takes the singular verb 'goes'."
+            )
         else:
-            st.error("Try again. Remember subject-verb agreement.")
+            st.error(
+                "Try again. Remember subject-verb agreement."
+            )
+
+
+# ---------------- VOCABULARY BUILDER ----------------
 
 elif page == "Vocabulary Builder":
+
     st.title("📚 Vocabulary Builder")
+
     vocabulary = {
         "Happy": "Delighted, joyful, cheerful",
         "Important": "Significant, essential, crucial",
         "Good": "Excellent, beneficial, effective",
         "Bad": "Harmful, poor, undesirable",
-        "Beautiful": "Attractive, elegant, appealing"
+        "Beautiful": "Attractive, elegant, appealing",
+        "Show": "Demonstrate, illustrate, indicate",
+        "Help": "Assist, support, facilitate",
+        "Think": "Consider, believe, reflect"
     }
+
     for word, alternatives in vocabulary.items():
         st.write(f"**{word}** → {alternatives}")
 
+
+# ---------------- ABOUT ----------------
+
 elif page == "About":
+
     st.title("About WriteSmart")
+
+    st.write("""
+    WriteSmart is an English writing and learning platform
+    designed for students and general users.
+
+    It aims to support users in developing their:
+
+    - Grammar and sentence construction
+    - Vocabulary and word choice
+    - Academic writing skills
+    - Writing clarity and organization
+    - Independent English learning
+    """)
+
+    st.subheader("Our Mission")
+
     st.write(
-        "WriteSmart is an English writing and learning "
-        "platform for students and general users."
+        "To make English writing support accessible, "
+        "practical and educational."
     )
-    st.write("Our aim is to improve grammar, vocabulary and writing skills.")
+
+    st.caption("WriteSmart | Version 3.0")
